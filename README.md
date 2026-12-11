@@ -9,7 +9,7 @@
 - **`549.5 tok/s`** across the 5-category mixed suite
 - **`357 tok/s`** with 508.8K tokens already in context, `6/6` + `3/3` needle recall, `0.0%` PCIe expert traffic
 
-**The trade:** those are fast-mode numbers. Fast mode is lossy (it skips low-ranked experts and uses relaxed drafting), plain prose is the slow case at `275 tok/s`, and the fully exact config runs at `255 tok/s`. Everything is spelled out in [How to read these numbers](#how-to-read-these-numbers).
+**The trade:** these are fast-mode numbers. Fast mode is lossy (it skips low-ranked experts that are not in VRAM and uses relaxed drafting), and plain prose is the slow case at `275 tok/s`. For scale, the plain exact reference config, with none of these kernels and nothing skipped, runs the same mixed suite at `255 tok/s`: fast mode is about 2.2x that. Everything is spelled out in [How to read these numbers](#how-to-read-these-numbers).
 
 This is my first local LLM release. Feedback and reproductions are welcome: open an issue or find me on X ([@fawnunwrap](https://x.com/fawnunwrap)).
 
@@ -34,7 +34,7 @@ Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 4
 - These are my own runs on one laptop, not yet reproduced by anyone else. The kernels and benchmarks were written and run by an AI coding agent that I directed.
 - Speed depends heavily on the workload. Repetitive, structured output (SVG, JSON, code) is the best case for speculative drafting. Plain prose is the worst case at `275.3 tok/s`, and the mixed suite lands at `549.5 tok/s`.
 - **These settings are lossy.** Both launcher modes pass `--route-tail-skip 1` (Basalt's own warning: "drops low-ranked missed experts") and relaxed min-p drafting (`relax_minp_milli=200`, `relax_minp_lo_milli=140`), which accepts a drafted token when its probability is at least 0.20x the top token's (0.14x on high-entropy steps). The weights on disk are stock, but the output is not identical to an exact run. On the 5-prompt suite, neither mode matched the exact reference on any prompt.
-- The exact reference config (no tail skip, no relaxed drafting) ran at `255.3 tok/s` on the same suite. That is the honest baseline for "same output as stock".
+- The exact reference config ran at `255.3 tok/s` on the same suite. It has no tail skip and no relaxed drafting, and it also runs without almost all of the kernel work here, so it is the floor, not "buckwell with the lossy parts off". That middle config (all kernels, nothing skipped, nothing relaxed) has not been benchmarked yet.
 - Requests used `temperature=0` with thinking off. Because of relaxed drafting, that is not strictly greedy decoding.
 - The `732.1 tok/s` run used the `-MaxSpeed` flags plus looser suffix-draft thresholds than the launcher ships with (`sfx_skip_match=5,sfx_skip_min_k=5,sfx_skip_rate_milli=550,sfx_hybrid_match=3,sfx_hybrid_joint_milli=80`). The raw server log for that run was not kept.
 - A manual GDDR7 overclock is set on this laptop, but the `732.1` run was logged at `11,401 MHz` (P0/P2), below both the overclock and the stock maximum. No run with the overclock confirmed off is on record.
@@ -44,6 +44,7 @@ Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 4
 
 - **Measure the quality cost of fast mode** with Basalt's own quality suite (`basalt-bench --quality`: KLD and top-1 against the BF16 reference on 417 conversations). Not done yet.
 - **Rerun the `732.1` showcase with the raw server log kept.** The original log was deleted during cleanup.
+- **Benchmark the no-skip mode:** the full kernel stack with tail skip and relaxed drafting off.
 - **Stock Basalt vs buckwell on the same flags and prompts**, to show how much of the speed is these kernels.
 - **Clean-clone build test.** `bench_qwen4_goal.py`, `rebuild_basalt.cmd` and `unlock_full_gpu.ps1` hard-code `C:\qwen4-basalt`; edit the path or clone Basalt there.
 - **More hardware.** If you run it on a desktop 5070 Ti, 5080 or 5090, post your numbers.
