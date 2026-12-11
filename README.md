@@ -2,20 +2,28 @@
 
 > **Stock weights on disk (`Qwen4-35B-A3B-NVFP4.basalt`, untouched) • True 512K (`524,288`) context • Zero PCIe expert thrash (`pcie=0.0%`) • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
 
-Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 @ 14.3 GHz Manual OC / 11.3 GHz P2 Dynamic Boost, **Intel Core Ultra 9 285H**, **32 GB RAM**, Windows 11 + CUDA 13.4).
+Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 at a manual memory overclock of 14,301 MHz, 11,301 MHz in P2 under Dynamic Boost, **Intel Core Ultra 9 285H**, **32 GB RAM**, Windows 11 + CUDA 13.4).
 
 ---
 
-## Verified Benchmarks (Stock `Qwen4-35B-A3B-NVFP4`, 512K Context)
+## Benchmarks (Stock `Qwen4-35B-A3B-NVFP4`, 512K Context)
 
-| Workload | Tokens Generated | Sustained Speed | Peak Sustained | Min Frame (60fps) | Expert Cache Hit | PCIe Traffic | Quality / Verification |
-|---|---:|---:|---:|---:|---:|---:|---|
-| **SVG + JS generation (Gargantua black hole)** | `12,858` | **`732.1 tok/s`** | **`825.8 tok/s`** | **`731.9 tok/s`** | `97.5%` | `0.0%` | Clean `end=stop`, 0 JS errors, 420 stars + 60fps swirl |
-| **Structured JSON (`json_struct`)** | `1,920` | **`684.6 tok/s`** | — | — | `96.2%` | `0.0%` | Valid JSON schema |
-| **Python Library + Tests (`code_lib`)** | `1,600` | **`640.2 tok/s`** | — | — | `93.8%` | `0.0%` | Passes `run_tests()` |
-| **Math Reasoning (`math_reason`)** | `309` | **`570.5 tok/s`** | — | — | `90.6%` | `0.0%` | Exact integer answer (`45360`) |
-| **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | — | `93–96%` | `0.0%` | Default mode: **100% bit-exact (`5/5`)** |
-| **508.8K Filled-Context Stress Test (97.1% of 512K)** | `1,400` (Turn 2) | **`357.2 tok/s`** | — | — | `92.9%` | `0.0%` | **`6/6` + `3/3` verbatim needle recall**, 0 stalls, `0.27s` TTFT |
+| Workload | Tokens Generated | Sustained Speed | Peak Sustained | Expert Cache Hit | PCIe Traffic | Quality / Verification |
+|---|---:|---:|---:|---:|---:|---|
+| **SVG + JS generation (Gargantua black hole)** | `12,858` | **`732.1 tok/s`** | **`825.8 tok/s`** | `97.5%` | `0.0%` | Clean `end=stop`, 0 JS errors, 420 stars + 60fps swirl |
+| **Structured JSON (`json_struct`)** | `1,920` | **`684.6 tok/s`** | — | `96.2%` | `0.0%` | Valid JSON schema |
+| **Python Library + Tests (`code_lib`)** | `1,600` | **`640.2 tok/s`** | — | `93.8%` | `0.0%` | Passes `run_tests()` |
+| **Math Reasoning (`math_reason`)** | `309` | **`570.5 tok/s`** | — | `90.6%` | `0.0%` | Exact integer answer (`45360`) |
+| **Technical prose (`prose_tech`)** | — | **`275.3 tok/s`** | — | — | — | Slowest category: plain prose gets the least help from speculative drafting |
+| **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | `93–96%` | `0.0%` | Default mode: **100% bit-exact (`5/5`)** |
+| **508.8K Filled-Context Stress Test (97.1% of 512K)** | `1,400` (Turn 2) | **`357.2 tok/s`** | — | `92.9%` | `0.0%` | **`6/6` + `3/3` verbatim needle recall**, 0 stalls, `0.27s` TTFT |
+
+**How to read these numbers**
+
+- These are my own runs on one laptop. Nobody else has reproduced them yet.
+- Speed depends heavily on the workload. Repetitive, structured output (SVG, JSON, code) is the best case for speculative drafting. Plain prose is the worst case at `275.3 tok/s`, and the mixed suite lands at `549.5 tok/s`.
+- This laptop runs a manual GDDR7 memory overclock (up to `14,301 MHz`). Expect lower numbers at stock memory clocks.
+- The launcher has two modes. The default mode is the one checked as bit-exact (`5/5`) on the mixed suite. `-MaxSpeed` is roughly 10 to 12% faster and is not covered by that check.
 
 
 ---
@@ -50,7 +58,7 @@ buckwell/
 │   ├── unlock_full_gpu.ps1              # Admin GPU clock/power profile helper
 │   ├── full_p0_maxperf.nip              # NVIDIA Profile Inspector P0 Max Performance profile
 │   └── disable_cuda_p2.nip              # Disable CUDA Force P2 State profile
-└── push_to_github.ps1                   # One-click GitHub repo creation & push helper
+└── LICENSE                              # MIT, includes Basalt's upstream notice
 ```
 
 ---
@@ -94,3 +102,7 @@ buckwell/
 
 - Built on top of the incredible [**Basalt**](https://github.com/jesdga95/basalt) inference engine by [`jesdga95`](https://github.com/jesdga95).
 - Model: stock **Qwen4-35B-A3B (NVFP4)** with **DFlash 2** speculative drafter.
+
+## License
+
+MIT, see [`LICENSE`](LICENSE). The patch is a derivative of Basalt, which is MIT licensed, and Basalt's copyright notice is included.
