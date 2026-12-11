@@ -1,8 +1,15 @@
-# buckwell: 732+ tok/s Stock Qwen4-35B-A3B (NVFP4) on a Laptop RTX 5070 Ti 12 GB
+# buckwell: Qwen4-35B-A3B (stock NVFP4) on a 12 GB RTX 5070 Ti laptop, 275 to 732 tok/s in a lossy fast mode
 
 > **Stock weights on disk (`Qwen4-35B-A3B-NVFP4.basalt`, untouched) • True 512K (`524,288`) context • Zero PCIe expert thrash (`pcie=0.0%`) • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
 
-Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 with a manual +300 MHz memory overclock set (14,301 MHz max; the logged runs mostly sat at 11,301 to 11,401 MHz in P2 under Dynamic Boost), **Intel Core Ultra 9 285H**, **32 GB soldered LPDDR5X-7467 RAM**, Windows 11 + CUDA 13.4).
+**Read this first.** This is the first thing I have published for local LLMs, so tell me what is wrong with it. Open an issue or reply to me on X ([@fawnunwrap](https://x.com/fawnunwrap)). Criticism is welcome.
+
+- The fast numbers come from a **lossy** mode: it skips low-ranked experts and uses relaxed drafting. The weights are stock, the output is not identical to an exact run. The exact config runs at `255.3 tok/s`.
+- `732 tok/s` is the best case (repetitive SVG + JS). Plain prose is `275 tok/s`, the mixed suite is `549.5 tok/s`.
+- The kernels and the benchmarks were written and run by an AI coding agent that I directed. I have not audited every number by hand, and nobody else has reproduced them.
+- Details and the list of what is still missing are in [How to read these numbers](#how-to-read-these-numbers) and [Known gaps](#known-gaps).
+
+Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 with a manual +300 MHz memory overclock set (14,301 MHz max; the logged runs mostly sat at 11,301 to 11,401 MHz in P2 under Dynamic Boost), **Intel Core Ultra 9 285H**, **32 GB soldered LPDDR5X-7467 RAM**, Windows 11 + CUDA 13.4).
 
 ---
 
@@ -18,7 +25,7 @@ Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Lapt
 | **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | `93–96%` | `0.0%` | `4/5` task checks passed (`code_lib` failed). Output does not match the exact reference |
 | **508.8K Filled-Context Stress Test (97.1% of 512K)** | `1,400` (Turn 2) | **`357.2 tok/s`** | — | `92.9%` | `0.0%` | **`6/6` + `3/3` verbatim needle recall**, 0 stalls, `0.27s` TTFT |
 
-**How to read these numbers**
+### How to read these numbers
 
 - These are my own runs on one laptop. Nobody else has reproduced them yet.
 - Speed depends heavily on the workload. Repetitive, structured output (SVG, JSON, code) is the best case for speculative drafting. Plain prose is the worst case at `275.3 tok/s`, and the mixed suite lands at `549.5 tok/s`.
@@ -28,6 +35,14 @@ Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Lapt
 - The `732.1 tok/s` run used the `-MaxSpeed` flags plus looser suffix-draft thresholds than the launcher ships with (`sfx_skip_match=5,sfx_skip_min_k=5,sfx_skip_rate_milli=550,sfx_hybrid_match=3,sfx_hybrid_joint_milli=80`). The raw server log for that run was not kept.
 - A manual GDDR7 overclock is set on this laptop, but the `732.1` run was logged at `11,401 MHz` (P0/P2), below both the overclock and the stock maximum. No run with the overclock confirmed off is on record.
 - Quality checks so far are small: the 5 prompts, long-context needle recall (`6/6` at 510K), and a browser check of the generated page (0 JS errors). No perplexity, KL-divergence or standard benchmark comparison against the exact config has been run.
+
+### Known gaps
+
+- **No measured quality cost yet.** Basalt ships a quality suite (`basalt-bench --quality`, KLD and top-1 against the BF16 reference on 417 conversations). These flags have not been run through it. That is the next thing I am doing.
+- **No raw log for the `732.1` run.** It was deleted during cleanup. It needs a rerun with the log kept.
+- **No plain-decode or stock-Basalt baseline on this laptop**, so I cannot yet say how much of the speed is these kernels and how much is Basalt with the same flags.
+- **Not tested from a clean clone.** `bench_qwen4_goal.py`, `rebuild_basalt.cmd` and `unlock_full_gpu.ps1` hard-code `C:\qwen4-basalt`; edit the path or clone Basalt there.
+- **One machine.** If you run it on other 50-series hardware, please post your numbers, good or bad.
 
 
 ---
