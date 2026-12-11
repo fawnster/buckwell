@@ -2,7 +2,7 @@
 
 > **Stock weights on disk (`Qwen4-35B-A3B-NVFP4.basalt`, untouched) • True 512K (`524,288`) context • Zero PCIe expert thrash (`pcie=0.0%`) • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
 
-Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 at a manual memory overclock of 14,301 MHz, 11,301 MHz in P2 under Dynamic Boost, **Intel Core Ultra 9 285H**, **32 GB RAM**, Windows 11 + CUDA 13.4).
+Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 with a manual +300 MHz memory overclock set (14,301 MHz max; the logged runs mostly sat at 11,301 to 11,401 MHz in P2 under Dynamic Boost), **Intel Core Ultra 9 285H**, **32 GB soldered LPDDR5X-7467 RAM**, Windows 11 + CUDA 13.4).
 
 ---
 
@@ -15,15 +15,19 @@ Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Lapt
 | **Python Library + Tests (`code_lib`)** | `1,600` | **`640.2 tok/s`** | — | `93.8%` | `0.0%` | Passes `run_tests()` |
 | **Math Reasoning (`math_reason`)** | `309` | **`570.5 tok/s`** | — | `90.6%` | `0.0%` | Exact integer answer (`45360`) |
 | **Technical prose (`prose_tech`)** | — | **`275.3 tok/s`** | — | — | — | Slowest category: plain prose gets the least help from speculative drafting |
-| **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | `93–96%` | `0.0%` | Default mode: **100% bit-exact (`5/5`)** |
+| **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | `93–96%` | `0.0%` | `4/5` task checks passed (`code_lib` failed). Output does not match the exact reference |
 | **508.8K Filled-Context Stress Test (97.1% of 512K)** | `1,400` (Turn 2) | **`357.2 tok/s`** | — | `92.9%` | `0.0%` | **`6/6` + `3/3` verbatim needle recall**, 0 stalls, `0.27s` TTFT |
 
 **How to read these numbers**
 
 - These are my own runs on one laptop. Nobody else has reproduced them yet.
 - Speed depends heavily on the workload. Repetitive, structured output (SVG, JSON, code) is the best case for speculative drafting. Plain prose is the worst case at `275.3 tok/s`, and the mixed suite lands at `549.5 tok/s`.
-- This laptop runs a manual GDDR7 memory overclock (up to `14,301 MHz`). Expect lower numbers at stock memory clocks.
-- The launcher has two modes. The default mode is the one checked as bit-exact (`5/5`) on the mixed suite. `-MaxSpeed` is roughly 10 to 12% faster and is not covered by that check.
+- **These settings are lossy.** Both launcher modes pass `--route-tail-skip 1` (Basalt's own warning: "drops low-ranked missed experts") and relaxed min-p drafting (`relax_minp_milli=200`, `relax_minp_lo_milli=140`), which accepts a drafted token when its probability is at least 0.20x the top token's (0.14x on high-entropy steps). The weights on disk are stock, but the output is not identical to an exact run. On the 5-prompt suite, neither mode matched the exact reference on any prompt.
+- The exact reference config (no tail skip, no relaxed drafting) ran at `255.3 tok/s` on the same suite. That is the honest baseline for "same output as stock".
+- Requests used `temperature=0` with thinking off. Because of relaxed drafting, that is not strictly greedy decoding.
+- The `732.1 tok/s` run used the `-MaxSpeed` flags plus looser suffix-draft thresholds than the launcher ships with (`sfx_skip_match=5,sfx_skip_min_k=5,sfx_skip_rate_milli=550,sfx_hybrid_match=3,sfx_hybrid_joint_milli=80`). The raw server log for that run was not kept.
+- A manual GDDR7 overclock is set on this laptop, but the `732.1` run was logged at `11,401 MHz` (P0/P2), below both the overclock and the stock maximum. No run with the overclock confirmed off is on record.
+- Quality checks so far are small: the 5 prompts, long-context needle recall (`6/6` at 510K), and a browser check of the generated page (0 JS errors). No perplexity, KL-divergence or standard benchmark comparison against the exact config has been run.
 
 
 ---
@@ -35,9 +39,9 @@ All modifications are packaged as a single unified patch in [`patches/basalt-bla
 1. **Blackwell `sm_120` NVFP4 & Dense/MoE Kernels:**
    - NVFP4 window GEMMs (`wgemm_nvfp4_st3`, `wgemm_nvfp4_rm32`, `wgemm_rks_full`), fused 1-launch hyper-connection & TMA up-projection (`hc_fused_1launch`, `hc_up_tma`, `hc_pf_wup=2`, `hc_pf_wdown2=1`), FP8 split-K router fused with dispatch (`router_fp8_sk4`, `router_dm_fuse`, `dm_ring_fork`), and NVFP4 QSA / shared-expert Tensor Core paths.
 2. **DFlash 2 + Hybrid Suffix-15 Speculative Decoding:**
-   - 8-warp split-key fused DFlash 2 attention (`df2_attn_fused=3`, `df2_attn_ntl4_w8=1`), Q4 double-buffered drafter head (`df2_head_q4_db=1`), VRAM vocabulary selector (`df2_sel_vram=1`), and 100% lossless hybrid prompt/output suffix drafting (`--suffix-draft 15 --spec 16`) that verifies up to 16 tokens in a single GPU pass on structured code/markup.
+   - 8-warp split-key fused DFlash 2 attention (`df2_attn_fused=3`, `df2_attn_ntl4_w8=1`), Q4 double-buffered drafter head (`df2_head_q4_db=1`), VRAM vocabulary selector (`df2_sel_vram=1`), and hybrid prompt/output suffix drafting (`--suffix-draft 15 --spec 16`) that verifies up to 16 tokens in a single GPU pass on structured code/markup.
 3. **C99 1-Bit LM Head Proxy (`w8v_1bit=1`):**
-   - Slashes vocabulary head latency on 248K vocab while preserving exact argmax/min-p verification.
+   - Slashes vocabulary head latency on 248K vocab with argmax/min-p verification of drafted tokens.
 4. **C102 In-Graph Min-P Check & 512K WDDM Deadlock Fix:**
    - Captures `w8a8_check_minp_async` directly inside `exec_[T]` CUDA graphs (`record_head.cpp` + `w8a8_check_minp_prepare()`), eliminating both the 508K adaptive-swap WDDM deadlock and post-launch WDDM submission overhead.
 5. **Laptop Dynamic Boost Co-Tuning (`--pool-workers 3`, `pool_spin_us=0`, `dm_solo_stage=1`):**
@@ -52,7 +56,7 @@ buckwell/
 ├── patches/
 │   └── basalt-blackwell-c102.patch      # Unified diff against jesdga95/basalt @ 7611a96c
 ├── scripts/
-│   ├── start-qwen4.ps1                  # Verified C102 launcher (bit-exact default, -MaxSpeed, -HighContextHead)
+│   ├── start-qwen4.ps1                  # C102 launcher (default, -MaxSpeed, -HighContextHead)
 │   ├── rebuild_basalt.cmd               # Windows MSVC + CUDA 13.4 sm_120 build script
 │   ├── bench_qwen4_goal.py              # 5-category speed + correctness + GPU P-state benchmark
 │   ├── unlock_full_gpu.ps1              # Admin GPU clock/power profile helper
@@ -79,7 +83,7 @@ buckwell/
 3. **Download stock `Qwen4-35B-A3B-NVFP4.basalt`** into `models\Qwen4-35B-A3B-NVFP4.basalt` (weights are never modified).
 4. **Launch the server (512K context):**
    ```powershell
-   # Default: 100% bit-exact 5/5 stock mode
+   # Default mode (lossy routing + relaxed drafting, see "How to read these numbers")
    .\scripts\start-qwen4.ps1
 
    # Peak throughput mode (FP32-accum QSA Tensor Core + RM32/RKS NVFP4 window GEMM)
@@ -91,7 +95,7 @@ buckwell/
 
 ### Other Blackwell GPUs (RTX 5070 Ti Desktop / 5080 / 5090)
 
-~85% of the speedup comes from general Blackwell `sm_120` CUDA kernels, 1-bit LM head proxy, DFlash 2 split-key attention, in-graph min-p verification, and lossless hybrid Suffix-15 drafting — all of which benefit **any** RTX 50-series card. Only a handful of CLI flags in `scripts/start-qwen4.ps1` are tuned specifically for a **12 GB / 105 W laptop**:
+~85% of the speedup comes from general Blackwell `sm_120` CUDA kernels, 1-bit LM head proxy, DFlash 2 split-key attention, in-graph min-p verification, and hybrid Suffix-15 drafting — all of which benefit **any** RTX 50-series card. Only a handful of CLI flags in `scripts/start-qwen4.ps1` are tuned specifically for a **12 GB / 105 W laptop**:
 
 - **16–32 GB desktop GPUs (5070 Ti / 5080 / 5090):** remove `cache_slots_cap=5020` so Basalt fills all available VRAM with resident experts, and remove `--pool-workers 3` / `pool_spin_us=0` (those only exist to stay under a 105 W laptop Dynamic Boost cap).
 - **Higher SM counts (5080 / 5090):** drop `df2_attn_splits=11` / `df2_attn_ntl4_splits=16` (tuned for 46 SMs) to let the engine auto-size splits.

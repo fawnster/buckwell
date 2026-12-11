@@ -4,7 +4,7 @@
   tuned for ASUS ROG Zephyrus G16 (RTX 5070 Ti Laptop 12 GB + Core Ultra 9 285H + 32 GB RAM).
   Up to 524,288 (512K) context with C99 1-bit LM head proxy, C100 8-warp split-key DFlash2 attention,
   C101 NVFP4 RM32/RKS window GEMM, and C102 in-graph min-p check + WDDM 512K deadlock fix.
-  Pass -MaxSpeed for peak throughput (+10-12%, FP32-accum QSA TC); default is 100% bit-exact 5/5 stock mode.
+  Pass -MaxSpeed for peak throughput (+10-12%, FP32-accum QSA TC); both modes use lossy routing (--route-tail-skip 1) and relaxed min-p drafting, so output is not bit-exact.
 #>
 [CmdletBinding()]
 param(
