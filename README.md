@@ -1,13 +1,17 @@
-# buckwell: Qwen4-35B-A3B (stock NVFP4) on a 12 GB RTX 5070 Ti laptop, 275 to 732 tok/s in a lossy fast mode
+# buckwell: 600+ tok/s on code and JSON from a 35B model on a 12 GB laptop GPU
 
-> **Stock weights on disk (`Qwen4-35B-A3B-NVFP4.basalt`, untouched) • True 512K (`524,288`) context • Zero PCIe expert thrash (`pcie=0.0%`) • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
+> **Qwen4-35B-A3B, stock NVFP4 weights, untouched • True 512K (`524,288`) context • RTX 5070 Ti Laptop 12 GB • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
 
-**Read this first.** This is the first thing I have published for local LLMs, so tell me what is wrong with it. Open an issue or reply to me on X ([@fawnunwrap](https://x.com/fawnunwrap)). Criticism is welcome.
+**What it does on one gaming laptop:**
 
-- The fast numbers come from a **lossy** mode: it skips low-ranked experts and uses relaxed drafting. The weights are stock, the output is not identical to an exact run. The exact config runs at `255.3 tok/s`.
-- `732 tok/s` is the best case (repetitive SVG + JS). Plain prose is `275 tok/s`, the mixed suite is `549.5 tok/s`.
-- The kernels and the benchmarks were written and run by an AI coding agent that I directed. I have not audited every number by hand, and nobody else has reproduced them.
-- Details and the list of what is still missing are in [How to read these numbers](#how-to-read-these-numbers) and [Known gaps](#known-gaps).
+- **`640 tok/s`** writing a Python library with tests, **`685 tok/s`** on structured JSON, **`570 tok/s`** on math reasoning
+- **`732 tok/s`** sustained (peak `826`) on a 12,858-token SVG + JS page that renders with 0 JS errors
+- **`549.5 tok/s`** across the 5-category mixed suite
+- **`357 tok/s`** with 508.8K tokens already in context, `6/6` + `3/3` needle recall, `0.0%` PCIe expert traffic
+
+**The trade:** those are fast-mode numbers. Fast mode is lossy (it skips low-ranked experts and uses relaxed drafting), plain prose is the slow case at `275 tok/s`, and the fully exact config runs at `255 tok/s`. Everything is spelled out in [How to read these numbers](#how-to-read-these-numbers).
+
+This is my first local LLM release. Feedback and reproductions are welcome: open an issue or find me on X ([@fawnunwrap](https://x.com/fawnunwrap)).
 
 Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 with a manual +300 MHz memory overclock set (14,301 MHz max; the logged runs mostly sat at 11,301 to 11,401 MHz in P2 under Dynamic Boost), **Intel Core Ultra 9 285H**, **32 GB soldered LPDDR5X-7467 RAM**, Windows 11 + CUDA 13.4).
 
@@ -27,7 +31,7 @@ Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 4
 
 ### How to read these numbers
 
-- These are my own runs on one laptop. Nobody else has reproduced them yet.
+- These are my own runs on one laptop, not yet reproduced by anyone else. The kernels and benchmarks were written and run by an AI coding agent that I directed.
 - Speed depends heavily on the workload. Repetitive, structured output (SVG, JSON, code) is the best case for speculative drafting. Plain prose is the worst case at `275.3 tok/s`, and the mixed suite lands at `549.5 tok/s`.
 - **These settings are lossy.** Both launcher modes pass `--route-tail-skip 1` (Basalt's own warning: "drops low-ranked missed experts") and relaxed min-p drafting (`relax_minp_milli=200`, `relax_minp_lo_milli=140`), which accepts a drafted token when its probability is at least 0.20x the top token's (0.14x on high-entropy steps). The weights on disk are stock, but the output is not identical to an exact run. On the 5-prompt suite, neither mode matched the exact reference on any prompt.
 - The exact reference config (no tail skip, no relaxed drafting) ran at `255.3 tok/s` on the same suite. That is the honest baseline for "same output as stock".
@@ -36,13 +40,13 @@ Built and tuned on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 4
 - A manual GDDR7 overclock is set on this laptop, but the `732.1` run was logged at `11,401 MHz` (P0/P2), below both the overclock and the stock maximum. No run with the overclock confirmed off is on record.
 - Quality checks so far are small: the 5 prompts, long-context needle recall (`6/6` at 510K), and a browser check of the generated page (0 JS errors). No perplexity, KL-divergence or standard benchmark comparison against the exact config has been run.
 
-### Known gaps
+### What's next
 
-- **No measured quality cost yet.** Basalt ships a quality suite (`basalt-bench --quality`, KLD and top-1 against the BF16 reference on 417 conversations). These flags have not been run through it. That is the next thing I am doing.
-- **No raw log for the `732.1` run.** It was deleted during cleanup. It needs a rerun with the log kept.
-- **No plain-decode or stock-Basalt baseline on this laptop**, so I cannot yet say how much of the speed is these kernels and how much is Basalt with the same flags.
-- **Not tested from a clean clone.** `bench_qwen4_goal.py`, `rebuild_basalt.cmd` and `unlock_full_gpu.ps1` hard-code `C:\qwen4-basalt`; edit the path or clone Basalt there.
-- **One machine.** If you run it on other 50-series hardware, please post your numbers, good or bad.
+- **Measure the quality cost of fast mode** with Basalt's own quality suite (`basalt-bench --quality`: KLD and top-1 against the BF16 reference on 417 conversations). Not done yet.
+- **Rerun the `732.1` showcase with the raw server log kept.** The original log was deleted during cleanup.
+- **Stock Basalt vs buckwell on the same flags and prompts**, to show how much of the speed is these kernels.
+- **Clean-clone build test.** `bench_qwen4_goal.py`, `rebuild_basalt.cmd` and `unlock_full_gpu.ps1` hard-code `C:\qwen4-basalt`; edit the path or clone Basalt there.
+- **More hardware.** If you run it on a desktop 5070 Ti, 5080 or 5090, post your numbers.
 
 
 ---
