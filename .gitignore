@@ -1,0 +1,11 @@
+*.basalt
+*.exe
+*.dll
+*.pdb
+*.obj
+*.log
+anim_frames*/
+edge_*/
+__pycache__/
+*.pyc
+.DS_Store

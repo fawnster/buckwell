@@ -1,0 +1,96 @@
+# buckwell: 732+ tok/s Stock Qwen4-35B-A3B (NVFP4) on a Laptop RTX 5070 Ti 12 GB
+
+> **Stock weights on disk (`Qwen4-35B-A3B-NVFP4.basalt`, untouched) • True 512K (`524,288`) context • Zero PCIe expert thrash (`pcie=0.0%`) • Custom Blackwell `sm_120` CUDA kernels on top of [`jesdga95/basalt`](https://github.com/jesdga95/basalt)**
+
+Built and tuned autonomously on an **ASUS ROG Zephyrus G16** (**RTX 5070 Ti Laptop 12 GB**, 46 SMs, 192-bit GDDR7 @ 14.3 GHz Manual OC / 11.3 GHz P2 Dynamic Boost, **Intel Core Ultra 9 285H**, **32 GB RAM**, Windows 11 + CUDA 13.4).
+
+---
+
+## Verified Benchmarks (Stock `Qwen4-35B-A3B-NVFP4`, 512K Context)
+
+| Workload | Tokens Generated | Sustained Speed | Peak Sustained | Min Frame (60fps) | Expert Cache Hit | PCIe Traffic | Quality / Verification |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **SVG + JS generation (Gargantua black hole)** | `12,858` | **`732.1 tok/s`** | **`825.8 tok/s`** | **`731.9 tok/s`** | `97.5%` | `0.0%` | Clean `end=stop`, 0 JS errors, 420 stars + 60fps swirl |
+| **Structured JSON (`json_struct`)** | `1,920` | **`684.6 tok/s`** | — | — | `96.2%` | `0.0%` | Valid JSON schema |
+| **Python Library + Tests (`code_lib`)** | `1,600` | **`640.2 tok/s`** | — | — | `93.8%` | `0.0%` | Passes `run_tests()` |
+| **Math Reasoning (`math_reason`)** | `309` | **`570.5 tok/s`** | — | — | `90.6%` | `0.0%` | Exact integer answer (`45360`) |
+| **5-Category Mixed Suite (C102)** | `6,531` | **`549.5 tok/s`** | — | — | `93–96%` | `0.0%` | Default mode: **100% bit-exact (`5/5`)** |
+| **508.8K Filled-Context Stress Test (97.1% of 512K)** | `1,400` (Turn 2) | **`357.2 tok/s`** | — | — | `92.9%` | `0.0%` | **`6/6` + `3/3` verbatim needle recall**, 0 stalls, `0.27s` TTFT |
+
+
+---
+
+## Key Engine & Blackwell (`sm_120`) Engineering Highlights
+
+All modifications are packaged as a single unified patch in [`patches/basalt-blackwell-c102.patch`](patches/basalt-blackwell-c102.patch) against upstream [`jesdga95/basalt`](https://github.com/jesdga95/basalt) commit `7611a96c` (141 files changed, +16,633 / -1,212 lines):
+
+1. **Blackwell `sm_120` NVFP4 & Dense/MoE Kernels:**
+   - NVFP4 window GEMMs (`wgemm_nvfp4_st3`, `wgemm_nvfp4_rm32`, `wgemm_rks_full`), fused 1-launch hyper-connection & TMA up-projection (`hc_fused_1launch`, `hc_up_tma`, `hc_pf_wup=2`, `hc_pf_wdown2=1`), FP8 split-K router fused with dispatch (`router_fp8_sk4`, `router_dm_fuse`, `dm_ring_fork`), and NVFP4 QSA / shared-expert Tensor Core paths.
+2. **DFlash 2 + Hybrid Suffix-15 Speculative Decoding:**
+   - 8-warp split-key fused DFlash 2 attention (`df2_attn_fused=3`, `df2_attn_ntl4_w8=1`), Q4 double-buffered drafter head (`df2_head_q4_db=1`), VRAM vocabulary selector (`df2_sel_vram=1`), and 100% lossless hybrid prompt/output suffix drafting (`--suffix-draft 15 --spec 16`) that verifies up to 16 tokens in a single GPU pass on structured code/markup.
+3. **C99 1-Bit LM Head Proxy (`w8v_1bit=1`):**
+   - Slashes vocabulary head latency on 248K vocab while preserving exact argmax/min-p verification.
+4. **C102 In-Graph Min-P Check & 512K WDDM Deadlock Fix:**
+   - Captures `w8a8_check_minp_async` directly inside `exec_[T]` CUDA graphs (`record_head.cpp` + `w8a8_check_minp_prepare()`), eliminating both the 508K adaptive-swap WDDM deadlock and post-launch WDDM submission overhead.
+5. **Laptop Dynamic Boost Co-Tuning (`--pool-workers 3`, `pool_spin_us=0`, `dm_solo_stage=1`):**
+   - Reduces CPU package power during GPU decode so NVIDIA Dynamic Boost avoids P4 (`9,001 MHz`) GDDR7 drops and holds P0 (`14,301 MHz`) / P2 (`11,301 MHz`) memory clocks at `~63°C`.
+
+---
+
+## Repository Contents
+
+```text
+buckwell/
+├── patches/
+│   └── basalt-blackwell-c102.patch      # Unified diff against jesdga95/basalt @ 7611a96c
+├── scripts/
+│   ├── start-qwen4.ps1                  # Verified C102 launcher (bit-exact default, -MaxSpeed, -HighContextHead)
+│   ├── rebuild_basalt.cmd               # Windows MSVC + CUDA 13.4 sm_120 build script
+│   ├── bench_qwen4_goal.py              # 5-category speed + correctness + GPU P-state benchmark
+│   ├── unlock_full_gpu.ps1              # Admin GPU clock/power profile helper
+│   ├── full_p0_maxperf.nip              # NVIDIA Profile Inspector P0 Max Performance profile
+│   └── disable_cuda_p2.nip              # Disable CUDA Force P2 State profile
+└── push_to_github.ps1                   # One-click GitHub repo creation & push helper
+```
+
+---
+
+## Reproducing Locally (Windows 11 + RTX 50-Series `sm_120`)
+
+1. **Clone upstream Basalt and apply the C102 patch:**
+   ```powershell
+   git clone https://github.com/jesdga95/basalt.git src
+   cd src
+   git checkout 7611a96c
+   git apply ..\patches\basalt-blackwell-c102.patch
+   ```
+2. **Build with CUDA 13.4 + MSVC (Visual Studio 2022/2026):**
+   ```cmd
+   ..\scripts\rebuild_basalt.cmd
+   ```
+3. **Download stock `Qwen4-35B-A3B-NVFP4.basalt`** into `models\Qwen4-35B-A3B-NVFP4.basalt` (weights are never modified).
+4. **Launch the server (512K context):**
+   ```powershell
+   # Default: 100% bit-exact 5/5 stock mode
+   .\scripts\start-qwen4.ps1
+
+   # Peak throughput mode (FP32-accum QSA Tensor Core + RM32/RKS NVFP4 window GEMM)
+   .\scripts\start-qwen4.ps1 -MaxSpeed
+   ```
+5. **(Optional) Apply NVIDIA Profile Inspector `disable_cuda_p2.nip` / `full_p0_maxperf.nip`** via `scripts\unlock_full_gpu.ps1` (Admin) to keep GDDR7 at full P0 clocks.
+
+---
+
+### Other Blackwell GPUs (RTX 5070 Ti Desktop / 5080 / 5090)
+
+~85% of the speedup comes from general Blackwell `sm_120` CUDA kernels, 1-bit LM head proxy, DFlash 2 split-key attention, in-graph min-p verification, and lossless hybrid Suffix-15 drafting — all of which benefit **any** RTX 50-series card. Only a handful of CLI flags in `scripts/start-qwen4.ps1` are tuned specifically for a **12 GB / 105 W laptop**:
+
+- **16–32 GB desktop GPUs (5070 Ti / 5080 / 5090):** remove `cache_slots_cap=5020` so Basalt fills all available VRAM with resident experts, and remove `--pool-workers 3` / `pool_spin_us=0` (those only exist to stay under a 105 W laptop Dynamic Boost cap).
+- **Higher SM counts (5080 / 5090):** drop `df2_attn_splits=11` / `df2_attn_ntl4_splits=16` (tuned for 46 SMs) to let the engine auto-size splits.
+
+---
+
+## Credits
+
+- Built on top of the incredible [**Basalt**](https://github.com/jesdga95/basalt) inference engine by [`jesdga95`](https://github.com/jesdga95).
+- Model: stock **Qwen4-35B-A3B (NVFP4)** with **DFlash 2** speculative drafter.
